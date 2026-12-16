@@ -1,0 +1,91 @@
+services:
+  celery:
+    container_name: celery_2.0
+    build:
+      context: testing_django
+    command: celery -A testing_django.celery_config:app worker -l INFO
+    volumes:
+      - ./testing_django:/usr/src/app
+    environment:
+      - DEBUG=1
+      - SECRET_KEY=ASD3Rfl3n4lkf3nf;3lfn34f
+      - ALLOWED_HOSTS=localhost, 127.0.0.1
+    depends_on:
+      - rabbitmq
+      - redis
+      - django
+
+  celery2:
+    container_name: celery_3.0
+    build:
+      context: ./celery_task
+      dockerfile: Dockerfile
+    command: celery -A celeryconfig:app worker -l INFO
+    volumes:
+      - ./celery_task:/usr/src/app
+    environment:
+      - CELERY_BROKER=redis://redis:6379/0
+      - CELERY_BACKEND=redis://redis:6379/0
+    depends_on:
+      - redis
+
+  django:
+    container_name: django_2.0
+    build:
+      context: ./testing_django
+    command: python manage.py runserver 0.0.0.0:8000
+    volumes:
+      - ./testing_django:/usr/src/app
+    ports:
+      - "8001:8000"
+    environment:
+      - DEBUG=1
+      - SECRET_KEY=gldsergm4lg3kregkelrgm34
+      - ALLOWED_HOSTS=localhost,127.0.0.1
+    depends_on:
+      - rabbitmq
+      - redis
+  flower:
+    image: mher/flower
+    ports:
+      - "5555:5555"
+    environment:
+      - CELERY_BROKER_URL=amqp://guest:guest@rabbitmq:5672/
+    depends_on:
+    - rabbitmq
+  rabbitmq:
+    image: rabbitmq:management
+    container_name: rabbitmq
+    ports:
+      - 5672:5672
+      - 15672:15672
+  redis:
+    image: redis:7.0.11-alpine
+    container_name: redis
+    ports: 
+      - "6379:6379"
+  beat:
+    build:
+      context: ./testing_django
+    command: celery -A testing_django.celery_config:app beat -l INFO
+    volumes:
+      - ./testing_django:/usr/src/app
+    depends_on:
+      - rabbitmq
+      - redis
+  coordinator:
+    build:
+      context: ./testing_django
+    working_dir: /usr/src/app
+    command: python -m workflows.run_coordinator
+    volumes:
+      - ./testing_django:/usr/src/app
+    environment:
+      - DJANGO_SETTINGS_MODULE=testing_django.settings
+      - PYTHONPATH=/usr/src/app
+    depends_on:
+      - rabbitmq
+      - redis
+      - celery
+      - celery2
+    restart: unless-stopped
